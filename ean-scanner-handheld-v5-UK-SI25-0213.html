@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>EAN Scanner — Handheld Only (v5)</title>
+  <style>
+    :root { --brand:#2563eb; --ok:#16a34a; --bad:#dc2626; --bg:#0b1020; --card:#0f172a; --muted:#94a3b8; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; background:var(--bg); color:#e5e7eb; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+    .hgroup h1 { font-size:20px; font-weight:800; color:#fff; }
+    .hgroup p { font-size:12px; color:#fff; opacity:.7; }
+    .pill { display:inline-flex; align-items:center; gap:8px; background:#0b1226; border:1px solid #1f2a44; color:#cbd5e1; padding:8px 10px; border-radius:999px; font-size:12px; }
+    .dot { width:8px; height:8px; border-radius:50%; background:#64748b; }
+    .dot.ok { background:var(--ok); }
+    .dot.bad { background:var(--bad); }
+
+    .card { background:var(--card); border:1px solid #1f2840; border-radius:14px; padding:14px; box-shadow:0 10px 30px rgba(0,0,0,.35); }
+    .row { display:flex; gap:10px; flex-wrap:wrap; }
+    input.scan { flex:1; padding:14px; border:2px solid #233055; background:#0b1226; color:#e5e7eb; border-radius:12px; font-size:20px; letter-spacing:2px; outline:none; }
+    input.scan:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37,99,235,.25); }
+    button { appearance:none; border:0; background:var(--brand); color:#fff; padding:12px 14px; border-radius:12px; font-weight:800; font-size:16px; cursor:pointer; }
+    button.danger { background:var(--bad); }
+
+    .result { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 50;
+               display:none; opacity:0; transition:opacity .2s; text-align:center;
+               border-radius:14px; padding:18px 22px; border:2px solid var(--ok); background:#05280ff0; }
+    .result.show { display:block; opacity:1; }
+    .result.error { border-color: var(--bad); background:#3a0a0af0; }
+    .result .label { font-size:16px; color:#cbd5e1; }
+    .result .value { font-size:48px; font-weight:900; letter-spacing:1px; color:#a5b4fc; }
+    .result.error .value { color:#fecaca; font-size:40px; }
+
+    .note { margin-top:12px; font-size:12px; color:#a3aed0; }
+    .muted { color:var(--muted); font-size:12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="hgroup">
+        <h1>📦 EAN Scanner — Handheld Only</h1>
+        <p>Database: UK SI25-0213.xlsx — first col = EAN, second col = Location.</p>
+      </div>
+      <div id="status" class="pill"><span id="dot" class="dot"></span><span id="statText">Ready</span></div>
+    </header>
+
+    <div class="card">
+      <div class="row">
+        <input id="sink" class="scan" type="text" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Focus here & scan…" />
+        <button id="resetBtn" class="danger">♻️ Hard Reset</button>
+      </div>
+      <div class="note">
+        • Digits only • End-of-scan on Enter or short pause • Auto-clears • Validates EAN‑13/EAN‑8/UPC‑A (UPC‑A auto-normalized to EAN‑13)
+      </div>
+      <div class="muted" style="margin-top:6px;">Rows loaded: <span id="dbCount">0</span></div>
+    </div>
+  </div>
+
+  <div id="out" class="result">
+    <div class="label">Location</div>
+    <div id="outValue" class="value"></div>
+    <div id="outEan" class="muted"></div>
+  </div>
+
+  <script>
+    const eanDatabase = {"nan": "nan", "Row Labels": "Product", "49-126820": "ON RUNNING CLOUDECLIPSE 1 3MD30090248", "49-127100": "ON RUNNING W CLOUDSPARK 1 3WE10400879", "49-127112": "ON RUNNING W CLOUDSURFER 1 3WD10441204", "49-126843": "ON RUNNING CLOUDGO 1 55.97911", "49-126847": "ON RUNNING CLOUDGO 1 55.98235", "49-126914": "ON RUNNING CLOUDSURFER 1 3MD10420664", "49-126933": "ON RUNNING CLOUDULTRA 2 3MD30280331", "49-126943": "ON RUNNING CLOUDVISTA 1 64.98063", "49-126952": "ON RUNNING K CLOUDHERO MID WATERPR. 1 3KD30011286", "49-126972": "ON RUNNING THE ROGER PRO 1 48.97775", "49-127148": "ON RUNNING W CLOUDVISTA 1 64.98271", "49-126777": "ON RUNNING CLOUD 5 COMBO 79.98013", "49-126787": "ON RUNNING CLOUD 5 TERRY 99.98829", "49-126801": "ON RUNNING CLOUD X 3 AD 3MD30321519", "49-126802": "ON RUNNING CLOUD X Z5 1 3ME30270485", "49-126803": "ON RUNNING CLOUD X Z5 1 3ME30272538", "49-126804": "ON RUNNING CLOUD X Z5 1 3ME30272539", "49-126845": "ON RUNNING CLOUDGO 1 55.98091", "49-126848": "ON RUNNING CLOUDGO 1 55.98634", "49-126861": "ON RUNNING CLOUDMONSTER HYPER 1 3ME10130902", "49-126887": "ON RUNNING CLOUDROCK 2 WATERPROOF 63.98067", "49-126908": "ON RUNNING CLOUDSTRATUS 2 39.99007", "49-126941": "ON RUNNING CLOUDVISTA 1 64.98053", "49-126971": "ON RUNNING THE ROGER CLUBHOUSE PRO 1 3MD30031092", "49-126976": "ON RUNNING THE ROGER SPIN 1 3MD11470683", "49-126985": "ON RUNNING W CLOUD 5 59.98886", "49-127003": "ON RUNNING W CLOUD 5 WATERPROOF 59.98142", "49-127005": "ON RUNNING W CLOUD HI WATERPROOF 1 28.99672", "49-127018": "ON RUNNING W CLOUDALPINE WATERPROOF 1 3WD10841198", "49-127031": "ON RUNNING W CLOUDEASY 1 76.98441", "49-127042": "ON RUNNING W CLOUDFLYER 4 71.98092", "49-127062": "ON RUNNING W CLOUDMONSTER 2 3WE10110838", "49-127096": "ON RUNNING W CLOUDRUNNER 2 WATERPROOF 3WE10142131", "49-127098": "ON RUNNING W CLOUDRUNNER WIDE 1 56.98036", "49-127110": "ON RUNNING W CLOUDSURFER 1 3WD10440664", "49-127151": "ON RUNNING W CLOUDVISTA WATERPROOF 1 74.98057", "49-127164": "ON RUNNING W THE ROGER CENTRE COURT 2 3WD11282238", "49-126779": "ON RUNNING CLOUD 5 COMBO 79.98850", "49-126785": "ON RUNNING CLOUD 5 TERRY 3MD30222006", "49-126793": "ON RUNNING CLOUD X 3 60.97799", "49-126823": "ON RUNNING CLOUDECLIPSE 1 3MD30092317", "49-126864": "ON RUNNING CLOUDNOVA 1 26.97888", "49-126872": "ON RUNNING CLOUDNOVA FLUX 1 3MD10261738", "49-126913": "ON RUNNING CLOUDSURFER 1 3MD10420248", "49-126947": "ON RUNNING CLOUDWANDER WATERPROOF 1 73.98056", "49-126958": "ON RUNNING THE ROGER ADVANTAGE 2 3MD10640202", "49-127007": "ON RUNNING W CLOUD X 3 60.97792", "49-127045": "ON RUNNING W CLOUDFLYER 4 71.98671", "49-127055": "ON RUNNING W CLOUDGO WIDE 1 65.98616", "49-127063": "ON RUNNING W CLOUDMONSTER HYPER 1 3WE10120902", "49-127075": "ON RUNNING W CLOUDNOVA FORM 1 26.98121", "49-127077": "ON RUNNING W CLOUDNOVA VOID 1 3WD12191406", "49-127087": "ON RUNNING W CLOUDROCK 2 WATERPROOF 63.98609", "49-127090": "ON RUNNING W CLOUDRUNNER 1 46.98078", "49-127105": "ON RUNNING W CLOUDSTRATUS 2 39.99211", "49-127154": "ON RUNNING W CLOUDWANDER WATERPROOF 1 73.98055", "49-127177": "ON RUNNING W THE ROGER PRO CLAY 1 3WD10602270", "49-126776": "ON RUNNING CLOUD 5 COAST 3MD10531982", "49-126783": "ON RUNNING CLOUD 5 READY 89.98541", "49-126927": "ON RUNNING CLOUDTRAX 1 53.98065", "49-126929": "ON RUNNING CLOUDTRAX UNDYED 1 83.98615", "49-126935": "ON RUNNING CLOUDULTRA 2 3MD30282170", "49-126979": "ON RUNNING THE ROGER SPIN 2 3MD11472252", "49-126998": "ON RUNNING W CLOUD 5 TERRY 99.98824", "49-127046": "ON RUNNING W CLOUDFLYER WIDE 4 81.98663", "49-127130": "ON RUNNING W CLOUDTRAX WATERPROOF 1 3WD10881099", "49-127143": "ON RUNNING W CLOUDVENTURE PEAK 2 34.99001", "49-126781": "ON RUNNING CLOUD 5 FUSE 68.98809", "49-126837": "ON RUNNING CLOUDFLYER 4 71.98674", "49-126854": "ON RUNNING CLOUDMONSTER 1 61.97788", "49-126870": "ON RUNNING CLOUDNOVA FLUX 1 3MD10260666", "49-126877": "ON RUNNING CLOUDNOVA VOID 1 3MD12181526", "49-126901": "ON RUNNING CLOUDRUNNER WIDE 1 56.99012", "49-126937": "ON RUNNING CLOUDULTRA 2 3MD30282415", "49-126942": "ON RUNNING CLOUDVISTA 1 64.98062", "49-127038": "ON RUNNING W CLOUDFLOW 4 3WD30111502", "49-127051": "ON RUNNING W CLOUDGO 1 55.98232", "49-127093": "ON RUNNING W CLOUDRUNNER 1 46.99015", "49-127109": "ON RUNNING W CLOUDSURFER 1 3WD10440248", "49-127168": "ON RUNNING W THE ROGER CLUBHOUSE 1 48.99428", "49-126888": "ON RUNNING CLOUDROCK 2 WATERPROOF 63.98282", "49-126924": "ON RUNNING CLOUDSWIFT 3 AD 3MD10242167", "49-126961": "ON RUNNING THE ROGER CENTRE COURT 2 3MD11270840", "49-127025": "ON RUNNING W CLOUDBOOM ECHO 3 3WD10491105", "49-127124": "ON RUNNING W CLOUDTILT 1 3WE10052346", "49-127133": "ON RUNNING W CLOUDULTRA 1 44.99043", "49-126795": "ON RUNNING CLOUD X 3 60.98101", "49-126884": "ON RUNNING CLOUDROAM WATERPROOF 1 3MD30071515", "49-126898": "ON RUNNING CLOUDRUNNER WATERPROOF 1 52.98076", "49-127119": "ON RUNNING W CLOUDSWIFT 3 3WD10451219", "49-126796": "ON RUNNING CLOUD X 3 60.98102", "49-126852": "ON RUNNING CLOUDHORIZON WP 1 3ME10052310", "49-126890": "ON RUNNING CLOUDROCK 2 WATERPROOF 63.98612", "49-127179": "ON RUNNING Y CLOUD SKY 1 3YD11440608", "49-127182": "ON RUNNING Y CLOUD SKY 1 3YD11442019", "49-127189": "ON RUNNING Y THE ROGER CH PRO YOUTH 1 3YE10012403", "49-126778": "ON RUNNING CLOUD 5 COMBO 79.98151", "49-126780": "ON RUNNING CLOUD 5 FUSE 68.98807", "49-126788": "ON RUNNING CLOUD 5 WATERPROOF 59.97991", "49-126797": "ON RUNNING CLOUD X 3 60.98254", "49-126829": "ON RUNNING CLOUDFLOW 3 35.99238", "49-126853": "ON RUNNING CLOUDMONSTER 1 61.97787", "49-126869": "ON RUNNING CLOUDNOVA FLUX 1 3MD10260126", "49-126889": "ON RUNNING CLOUDROCK 2 WATERPROOF 63.98611", "49-126918": "ON RUNNING CLOUDSWIFT 2 41.98397", "49-126919": "ON RUNNING CLOUDSWIFT 2 41.98461", "49-126930": "ON RUNNING CLOUDTRAX WATERPROOF 1 3MD10870553", "49-126949": "ON RUNNING K CLOUD PLAY 1 3KD11431209", "49-126951": "ON RUNNING K CLOUD PLAY 1 3KD11432362", "49-127004": "ON RUNNING W CLOUD 5 WATERPROOF 59.98528", "49-127017": "ON RUNNING W CLOUDACE 2 50.99557", "49-127029": "ON RUNNING W CLOUDEASY 1 76.98437", "49-127032": "ON RUNNING W CLOUDECLIPSE 1 3WD30090248", "49-127086": "ON RUNNING W CLOUDROCK 2 WATERPROOF 63.98281", "49-127118": "ON RUNNING W CLOUDSWIFT 2 41.99581", "49-127123": "ON RUNNING W CLOUDSWIFT 3 AD 3WD10152169", "49-127129": "ON RUNNING W CLOUDTRAX WATERPROOF 1 3WD10880553", "49-127131": "ON RUNNING W CLOUDULTRA 1 44.98573", "49-127172": "ON RUNNING W THE ROGER CLUBHOUSE MID 1 98.98499", "49-126798": "ON RUNNING CLOUD X 3 60.98255", "49-126828": "ON RUNNING CLOUDFLOW 3 35.99235", "49-126866": "ON RUNNING CLOUDNOVA 1 26.98227", "49-126911": "ON RUNNING CLOUDSTRATUS 3 3MD30111504", "49-127082": "ON RUNNING W CLOUDROAM WATERPROOF 1 3WD30071518", "49-127085": "ON RUNNING W CLOUDROCK 2 WATERPROOF 63.98066", "49-127035": "ON RUNNING W CLOUDECLIPSE 1 3WD30092317", "49-127176": "ON RUNNING W THE ROGER PRO CLAY 1 3WD10601533", "49-126885": "ON RUNNING CLOUDROAM WATERPROOF 1 3MD30072118", "49-127097": "ON RUNNING W CLOUDRUNNER WATERPROOF 1 52.98051", "49-126838": "ON RUNNING CLOUDFLYER 4 71.98677", "49-126850": "ON RUNNING CLOUDGO WIDE 1 65.97899", "49-126917": "ON RUNNING CLOUDSURFER TRAIL WP 1 3ME10272065", "49-127054": "ON RUNNING W CLOUDGO WIDE 1 65.98229", "49-127091": "ON RUNNING W CLOUDRUNNER 1 46.98236", "49-126772": "ON RUNNING CLOUD 5 59.98374", "49-126921": "ON RUNNING CLOUDSWIFT 3 3MD10561220", "49-126975": "ON RUNNING THE ROGER PRO CLAY 1 3MD10722270", "49-126981": "ON RUNNING W CLOUD 5 59.98016", "49-127078": "ON RUNNING W CLOUDNOVA Z5 RUSH 1 3WD30292325", "49-127106": "ON RUNNING W CLOUDSTRATUS 3 3WD30121234", "49-127140": "ON RUNNING W CLOUDULTRA 2 3WD30282173", "49-126871": "ON RUNNING CLOUDNOVA FLUX 1 3MD10261099", "49-127021": "ON RUNNING W CLOUDAWAY 1 49.97978", "49-127066": "ON RUNNING W CLOUDNOVA 1 26.99113", "49-127068": "ON RUNNING W CLOUDNOVA FLUX 1 3WD10380307", "49-127083": "ON RUNNING W CLOUDROAM WATERPROOF 1 3WD30072118", "49-127146": "ON RUNNING W CLOUDVISTA 1 64.98059", "49-127041": "ON RUNNING W CLOUDFLYER 4 71.97932", "49-127065": "ON RUNNING W CLOUDNOVA 1 26.98225", "49-127071": "ON RUNNING W CLOUDNOVA FLUX 1 3WD10382250", "49-127073": "ON RUNNING W CLOUDNOVA FORM 1 26.97874", "49-127108": "ON RUNNING W CLOUDSTRATUS 3 3WD30122143", "49-127139": "ON RUNNING W CLOUDULTRA 2 3WD30282171", "49-127180": "ON RUNNING Y CLOUD SKY 1 3YD11441211", "49-126902": "ON RUNNING CLOUDSPARK 1 3ME10390879", "49-127043": "ON RUNNING W CLOUDFLYER 4 71.98249", "49-127079": "ON RUNNING W CLOUDPULSE 1 3WD30060106", "49-126841": "ON RUNNING CLOUDFLYER WIDE 4 81.98664", "49-126950": "ON RUNNING K CLOUD PLAY 1 3KD11431337", "49-128296": "ON RUNNING W THE ROGER ADVANTAGE 1 48.99454", "49-126800": "ON RUNNING CLOUD X 3 AD 3MD30320958", "49-126991": "ON RUNNING W CLOUD 5 COMBO 79.98846", "49-126831": "ON RUNNING CLOUDFLOW 4 3MD30101018", "49-126882": "ON RUNNING CLOUDRIFT 1 87.98449", "49-127069": "ON RUNNING W CLOUDNOVA FLUX 1 3WD10381103", "49-127120": "ON RUNNING W CLOUDSWIFT 3 3WD10451220", "49-127188": "ON RUNNING Y THE ROGER CH PRO YOUTH 1 3YE10012253", "49-127014": "ON RUNNING W CLOUD X Z5 1 3WE30280485", "49-128297": "ON RUNNING W CLOUD 5 TERRY 3WD30221088", "49-127104": "ON RUNNING W CLOUDSTRATUS 2 39.98658", "49-127185": "ON RUNNING Y CLOUDHERO MID WATERPR. 1 3YD30021292", "49-126953": "ON RUNNING K CLOUDHERO MID WATERPR. 1 3KD30012065", "49-126969": "ON RUNNING THE ROGER CLUBHOUSE MID 1 98.98503", "49-126903": "ON RUNNING CLOUDSPARK 1 3ME10392132", "49-127072": "ON RUNNING W CLOUDNOVA FLUX 1 3WD10382269", "49-126939": "ON RUNNING CLOUDVENTURE PEAK 3 3MD10741527", "49-127053": "ON RUNNING W CLOUDGO WIDE 1 65.97898", "49-126967": "ON RUNNING THE ROGER CLUBHOUSE 2 3MD11062350", "49-126862": "ON RUNNING CLOUDMONSTER HYPER 1 3ME10131906", "49-126916": "ON RUNNING CLOUDSURFER 1 3MD10421509", "49-127107": "ON RUNNING W CLOUDSTRATUS 3 3WD30121505", "49-127137": "ON RUNNING W CLOUDULTRA 2 3WD30281483", "49-127117": "ON RUNNING W CLOUDSURFER TRAIL WP 1 3WE10292065", "49-128294": "ON RUNNING W THE ROGER ADVANTAGE 1 48.98103", "49-127149": "ON RUNNING W CLOUDVISTA 1 64.99057", "49-126794": "ON RUNNING CLOUD X 3 60.98099", "49-127064": "ON RUNNING W CLOUDNOVA 1 26.97886", "49-127147": "ON RUNNING W CLOUDVISTA 1 64.98061", "49-126907": "ON RUNNING CLOUDSTRATUS 2 39.98659", "49-127001": "ON RUNNING W CLOUD 5 WATERPROOF 59.97988", "49-127052": "ON RUNNING W CLOUDGO 1 55.98625", "49-127056": "ON RUNNING W CLOUDHORIZON 1 3WE10012304", "49-128301": "ON RUNNING W THE ROGER CLUBHOUSE 1 48.99141", "49-126957": "ON RUNNING THE ROGER ADVANTAGE 1 48.99456", "49-127163": "ON RUNNING W THE ROGER CENTRE COURT 1 48.99437", "49-126835": "ON RUNNING CLOUDFLYER 4 71.98095", "49-127115": "ON RUNNING W CLOUDSURFER NEXT WIDE 1 3WE30200256", "49-126863": "ON RUNNING CLOUDNOVA 1 26.97887", "49-127006": "ON RUNNING W CLOUD X 3 60.97789", "49-126980": "ON RUNNING W CLOUD 5 59.98015", "49-127141": "ON RUNNING W CLOUDULTRA 2 3WD30282415", "49-127175": "ON RUNNING W THE ROGER PRO 1 48.98046", "49-127161": "ON RUNNING W THE ROGER ADVANTAGE 2 3WD10652234", "49-127070": "ON RUNNING W CLOUDNOVA FLUX 1 3WD10381389", "49-127010": "ON RUNNING W CLOUD X 3 60.98252", "49-127080": "ON RUNNING W CLOUDPULSE 1 3WD30062112", "49-126833": "ON RUNNING CLOUDFLYER 4 71.97933", "49-126970": "ON RUNNING THE ROGER CLUBHOUSE MID 2 3MD11140840", "49-127162": "ON RUNNING W THE ROGER ADVANTAGE 2 3WD10652237", "49-126988": "ON RUNNING W CLOUD 5 COAST 3WD10541987", "49-127173": "ON RUNNING W THE ROGER CLUBHOUSE MID 2 3WD11151533", "49-126997": "ON RUNNING W CLOUD 5 TERRY 3WD30221203", "49-127171": "ON RUNNING W THE ROGER CLUBHOUSE 2 3WD11072350", "49-127037": "ON RUNNING W CLOUDFLOW 4 3WD30111018", "49-127074": "ON RUNNING W CLOUDNOVA FORM 1 26.97875", "49-126860": "ON RUNNING CLOUDMONSTER 2 3ME10122539", "49-127145": "ON RUNNING W CLOUDVISTA 1 64.98052", "49-127084": "ON RUNNING W CLOUDROAM WATERPROOF 1 3WD30072120", "49-126993": "ON RUNNING W CLOUD 5 PUSH 69.97998", "49-126989": "ON RUNNING W CLOUD 5 COMBO 79.98149", "Grand Total": "nan"};
+
+    const sink = document.getElementById('sink');
+    const resetBtn = document.getElementById('resetBtn');
+    const out = document.getElementById('out');
+    const outValue = document.getElementById('outValue');
+    const outEan = document.getElementById('outEan');
+    const statText = document.getElementById('statText');
+    const dot = document.getElementById('dot');
+
+    const setStatus = (t, ok=null) => { statText.textContent=t; dot.className='dot' + (ok===true?' ok': ok===false?' bad':''); };
+    const digitsOnly = s => String(s||'').replace(/\D+/g, '');
+
+    function checksumEAN13(code) {
+      if (code.length !== 13) return false;
+      let sum = 0;
+      for (let i = 0; i < 12; i++) {
+        const n = code.charCodeAt(i) - 48;
+        sum += (i % 2 === 0) ? n : 3*n;
+      }
+      const check = (10 - (sum % 10)) % 10;
+      return check === (code.charCodeAt(12) - 48);
+    }
+    function checksumEAN8(code) {
+      if (code.length !== 8) return false;
+      let sum = 0;
+      const weights = [3,1,3,1,3,1,3];
+      for (let i = 0; i < 7; i++) sum += (code.charCodeAt(i)-48) * weights[i];
+      const check = (10 - (sum % 10)) % 10;
+      return check === (code.charCodeAt(7) - 48);
+    }
+    function isUPCA(code) { return code.length === 12; }
+    function normalizeCode(raw) {
+      let d = digitsOnly(raw);
+      if (!d) return '';
+      if (isUPCA(d)) d = '0' + d;
+      return d;
+    }
+
+    let lastBeepAt = 0;
+    function beep(ok=true) {
+      const now = Date.now(); if (now - lastBeepAt < 250) return; lastBeepAt = now;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = ok ? 880 : 220;
+        o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(ok?0.25:0.2, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+        o.start(); o.stop(ctx.currentTime + 0.12);
+      } catch (e) {}
+    }
+    function showResult(txt, ean, isError=false) {
+      out.className = 'result show' + (isError ? ' error' : '');
+      outValue.textContent = txt;
+      outEan.textContent = 'EAN: ' + ean;
+      beep(!isError);
+      setTimeout(() => out.classList.remove('show'), 2000);
+    }
+
+    let buf = '';
+    let timer = null;
+    const IDLE_MS = 200;
+    function finalizeScan() {
+      const raw = buf || sink.value;
+      buf = '';
+      let code = normalizeCode(raw);
+      if (!code) return clearForNext();
+
+      let ok = false;
+      if (code.length === 13) ok = checksumEAN13(code);
+      else if (code.length === 8) ok = checksumEAN8(code);
+      else ok = false;
+
+      if (!ok) {
+        showResult('Invalid barcode checksum', code || raw, true);
+        return clearForNext(true);
+      }
+
+      if (eanDatabase[code]) showResult(eanDatabase[code], code, false);
+      else showResult('EAN not found in database', code, true);
+
+      clearForNext();
+    }
+    function clearForNext(error=false) {
+      sink.value = '';
+      setTimeout(() => sink.focus(), 0);
+      setStatus(error ? 'Error' : 'Ready', error ? false : true);
+    }
+
+    sink.addEventListener('keydown', (e) => {
+      const isDigit = /^[0-9]$/.test(e.key);
+      const isEnter = e.key === 'Enter';
+      const isBack = e.key === 'Backspace';
+      if (!isDigit && !isEnter && !isBack) { e.preventDefault(); return; }
+      if (isEnter) { e.preventDefault(); finalizeScan(); return; }
+      if (isDigit) {
+        setStatus('Scanning…');
+        buf += e.key;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(finalizeScan, IDLE_MS);
+      } else if (isBack) {
+        buf = buf.slice(0, -1);
+      }
+    });
+    sink.addEventListener('input', () => {
+      const clean = digitsOnly(sink.value);
+      if (sink.value !== clean) sink.value = clean;
+    });
+
+    setInterval(() => { if (document.activeElement !== sink) sink.focus(); }, 1500);
+
+    function hardReset() {
+      setStatus('Resetting…');
+      buf = '';
+      sink.value = '';
+      out.classList.remove('show');
+      setTimeout(() => { sink.focus(); setStatus('Ready', true); }, 150);
+    }
+    resetBtn.addEventListener('click', hardReset);
+
+    document.getElementById('dbCount').textContent = Object.keys(eanDatabase).length;
+    window.addEventListener('load', () => sink.focus());
+  </script>
+</body>
+</html>
